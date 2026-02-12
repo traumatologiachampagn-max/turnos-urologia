@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sistema de Turnos - Urología</title>
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/es.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+        .feriado-arg { background-color: #fef08a !important; color: #854d0e !important; border-radius: 50%; }
+        /* Estilo para que el input de fecha resalte */
+        #fecha:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2); }
+    </style>
+</head>
+<body class="bg-gray-200 min-h-screen flex items-center justify-center p-4">
+
+    <div class="bg-white p-8 rounded-3xl shadow-2xl w-full max-w-md border-t-8 border-blue-700">
+        <h2 class="text-2xl font-black text-center text-slate-800 mb-6 uppercase tracking-tighter">Reservar Turno</h2>
+
+        <form id="appointmentForm" onsubmit="enviarTurno(event)" class="space-y-4">
+            <input type="text" id="nombre" placeholder="Nombre y Apellido" required class="w-full p-4 border-2 border-gray-100 rounded-2xl outline-none focus:border-blue-500 bg-gray-50">
+            
+            <div class="grid grid-cols-2 gap-4">
+                <input type="number" id="dni" placeholder="DNI" required class="w-full p-4 border-2 border-gray-100 rounded-2xl outline-none focus:border-blue-500 bg-gray-50">
+                <select id="mutual" class="w-full p-4 border-2 border-gray-100 rounded-2xl outline-none bg-gray-50">
+                    <option value="PARTICULAR">Particular</option>
+                    <option value="OSFATLYF">OSFATLYF</option>
+                    <option value="PAMI">PAMI</option>
+                    <option value="IOMA">IOMA</option>
+                </select>
+            </div>
+
+            <div class="bg-blue-50 p-4 rounded-2xl border-2 border-blue-100">
+                <label class="text-[10px] font-bold text-blue-400 uppercase mb-2 block text-center">Paso 1: Elija el día</label>
+                <input type="text" id="fecha" readonly placeholder="Tocar aquí para ver días" class="w-full p-3 bg-white border-2 border-blue-200 rounded-xl text-center font-bold text-blue-700 cursor-pointer">
+            </div>
+
+            <div id="slotSection" class="hidden animate-in fade-in duration-500">
+                <label class="text-[10px] font-bold text-gray-400 uppercase mb-2 block text-center">Paso 2: Elija la hora (15 min)</label>
+                <div id="gridHorarios" class="grid grid-cols-3 gap-2"></div>
+            </div>
+
+            <button type="submit" class="w-full bg-green-600 text-white py-5 rounded-2xl font-black hover:bg-green-700 shadow-xl shadow-green-100 transition-all uppercase tracking-widest text-sm">
+                Confirmar Turno
+            </button>
+        </form>
+    </div>
+
+    <script>
+        // --- CONFIGURACIÓN ---
+        const MI_WHATSAPP = "5493364676933"; // <--- CAMBIAR ESTO
+        const MI_APPSCRIPT_URL = "https://script.google.com/macros/s/AKfycbxWKo34cuKmleKbM_AgCRJdY6SPq_vmiiK7sRl5SY0ehN12RZ-sslQA1LoG2wv0PPM1/exec
+
+"; // <--- CAMBIAR ESTO
+
+        const feriados = ["2026-01-01", "2026-02-16", "2026-02-17", "2026-03-24", "2026-04-02", "2026-04-03", "2026-05-01", "2026-05-25", "2026-06-20", "2026-07-09", "2026-12-08", "2026-12-25"];
+        let horaSeleccionada = "";
+
+        // --- INICIALIZACIÓN DEL CALENDARIO ---
+        const calendar = flatpickr("#fecha", {
+            locale: "es",
+            minDate: "today",
+            dateFormat: "Y-m-d",
+            disableMobile: false, // Permite usar el calendario nativo si el navegador falla
+            disable: [
+                function(date) {
+                    const d = date.getDay();
+                    const s = date.toISOString().split('T')[0];
+                    return (d === 0 || d === 2 || d === 4 || d === 6 || feriados.includes(s));
+                }
+            ],
+            onDayCreate: function(d, s, f, el) {
+                if (feriados.includes(el.dateObj.toISOString().split('T')[0])) el.classList.add("feriado-arg");
+            },
+            onChange: function(sel, str) {
+                obtenerHorasLibres(str);
+            }
+        });
+
+        async function obtenerHorasLibres(fecha) {
+            const grid = document.getElementById('gridHorarios');
+            document.getElementById('slotSection').classList.remove('hidden');
+            grid.innerHTML = "<p class='col-span-3 text-center text-xs'>Buscando...</p>";
+
+            const todosLosTurnos = ["15:00", "15:15", "15:30", "15:45", "16:00", "16:15", "16:30", "16:45", "17:00", "17:15", "17:30", "17:45"];
+
+            try {
+                const r = await fetch(`${MI_APPSCRIPT_URL}?fecha=${fecha}`);
+                const ocupados = await r.json();
+                grid.innerHTML = "";
+
+                todosLosTurnos.forEach(h => {
+                    const estaOcupado = ocupados.includes(h);
+                    const b = document.createElement('button');
+                    b.type = "button";
+                    b.innerText = h;
+                    b.className = estaOcupado 
+                        ? "p-3 bg-red-50 text-red-300 border-2 border-red-100 rounded-xl text-xs font-bold cursor-not-allowed"
+                        : "p-3 bg-blue-50 text-blue-600 border-2 border-blue-100 rounded-xl text-xs font-bold hover:bg-blue-600 hover:text-white";
+                    
+                    if(!estaOcupado) {
+                        b.onclick = () => {
+                            horaSeleccionada = h;
+                            document.querySelectorAll('#gridHorarios button').forEach(btn => {
+                                if(!btn.classList.contains('bg-red-50')) btn.className = "p-3 bg-blue-50 text-blue-600 border-2 border-blue-100 rounded-xl text-xs font-bold";
+                            });
+                            b.className = "p-3 bg-blue-600 text-white border-2 border-blue-600 rounded-xl text-xs font-bold shadow-lg shadow-blue-200";
+                        };
+                    }
+                    grid.appendChild(b);
+                });
+            } catch(e) { grid.innerHTML = "<p class='col-span-3 text-center text-red-400'>Error de conexión</p>"; }
+        }
+
+        // --- FUNCIÓN DE ENVÍO FINAL ---
+        function enviarTurno(event) {
+            event.preventDefault(); // DETIENE EL BORRADO DE DATOS
+
+            if(!horaSeleccionada) {
+                alert("Por favor, selecciona una hora de la lista azul.");
+                return false;
+            }
+
+            const n = document.getElementById('nombre').value;
+            const d = document.getElementById('dni').value;
+            const m = document.getElementById('mutual').value;
+            const f = document.getElementById('fecha').value;
+
+            // 1. Guardar en Google Sheets
+            fetch(MI_APPSCRIPT_URL, {
+                method: 'POST',
+                mode: 'no-cors',
+                body: JSON.stringify({nombre: n, dni: d, mutual: m, fecha: f, hora: horaSeleccionada})
+            });
+
+            // 2. Abrir WhatsApp
+            const texto = `*SOLICITUD DE TURNO*\n\n*Paciente:* ${n}\n*DNI:* ${d}\n*Mutual:* ${m}\n*Fecha:* ${f}\n*Hora:* ${horaSeleccionada}\n\n_Enviado desde la Web de Turnos_`;
+            const waUrl = `https://api.whatsapp.com/send?phone=${MI_WHATSAPP}&text=${encodeURIComponent(texto)}`;
+            
+            window.open(waUrl, '_blank');
+            return false;
+        }
+    </script>
+</body>
+</html>
